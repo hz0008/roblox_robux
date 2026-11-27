@@ -11,8 +11,8 @@ KLASÖR YAPISI:
   static/chest_open.png
 
 RENDER AYARLARI:
-  Build Command: pip install -r requirements.txt && playwright install chromium
-  Start Command: gunicorn app:app --workers 1 --threads 2 --timeout 60
+  Build Command: pip install -r requirements.txt && PLAYWRIGHT_BROWSERS_PATH=/opt/render/project/.render/playwright python3 -m playwright install chromium
+  Start Command: gunicorn app:app --workers 1 --threads 2 --timeout 90
 """
 import re
 import secrets
@@ -59,7 +59,7 @@ def roblox_login_kontrol(user, password, email):
     Dönüş: (sonuc_tipi, detay_notu)
       - "valid": Doğru giriş / oturum çerezi yakalandı
       - "invalid": Hesap bilgileri yanlış
-      - "challenge": Ek doğrulama / captcha / güvenlik kontrolü çıktı
+      - "challenge": Ek doğrulama / captcha / güvenlik kontrolü / zaman aşımı
     """
     login_result = {"status": "challenge", "detail": "Doğrulama/Challenge veya ek kontrol gerekli"}
 
@@ -97,6 +97,33 @@ def roblox_login_kontrol(user, password, email):
         except Exception:
             pass
 
+    def handle_route(route):
+        try:
+            req = route.request
+            if req.resource_type in ("image", "media", "font"):
+                route.abort()
+                return
+            url_l = req.url.lower()
+            if any(
+                skip in url_l
+                for skip in (
+                    "google-analytics",
+                    "googletagmanager",
+                    "doubleclick",
+                    "ecsv2.roblox.com",
+                    "ncs.roblox.com",
+                    "experience-signals-ingest",
+                )
+            ):
+                route.abort()
+                return
+            route.continue_()
+        except Exception:
+            try:
+                route.continue_()
+            except Exception:
+                pass
+
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(
@@ -106,6 +133,7 @@ def roblox_login_kontrol(user, password, email):
                     "--disable-setuid-sandbox",
                     "--disable-dev-shm-usage",
                     "--disable-gpu",
+                    "--no-zygote",
                 ],
             )
             context = browser.new_context(
@@ -115,32 +143,33 @@ def roblox_login_kontrol(user, password, email):
                     "(KHTML, like Gecko) Edg/158.0.0.0 Mobile Safari/537.36"
                 ),
             )
+            context.route("**/*", handle_route)
             page = context.new_page()
             page.on("response", handle_response)
 
-            page.goto("https://www.roblox.com/login", wait_until="domcontentloaded", timeout=25000)
-            page.wait_for_timeout(1500)
+            page.goto("https://www.roblox.com/login", wait_until="commit", timeout=45000)
 
             user_input = page.locator(
                 "input[name='username'], input#login-username, input[autocomplete='username']"
             ).first
-            pass_input = page.locator(
-                "input[name='password'], input#login-password, input[autocomplete='current-password']"
-            ).first
-            submit_btn = page.locator(
-                "button#login-button, button[type='submit']"
-            ).first
-
+            user_input.wait_for(state="visible", timeout=20000)
             user_input.click(timeout=8000)
             user_input.fill(user)
             page.wait_for_timeout(300)
 
+            pass_input = page.locator(
+                "input[name='password'], input#login-password, input[autocomplete='current-password']"
+            ).first
+            pass_input.wait_for(state="visible", timeout=10000)
             pass_input.click(timeout=8000)
             pass_input.fill(password)
             page.wait_for_timeout(300)
 
+            submit_btn = page.locator(
+                "button#login-button, button[type='submit']"
+            ).first
             submit_btn.click(timeout=8000)
-            page.wait_for_timeout(4500)
+            page.wait_for_timeout(5000)
 
             cookies = context.cookies()
             if any(c.get("name") == ".ROBLOSECURITY" and c.get("value") for c in cookies):
@@ -151,7 +180,7 @@ def roblox_login_kontrol(user, password, email):
 
     except Exception as exc:
         login_result["status"] = "challenge"
-        login_result["detail"] = f"Tarayıcı kontrol notu: {str(exc)[:120]}"
+        login_result["detail"] = f"Tarayıcı kontrol notu: {str(exc)[:240]}"
 
     return login_result["status"], login_result["detail"]
 
