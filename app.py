@@ -11,8 +11,8 @@ from flask import Flask, request, jsonify
 from playwright.sync_api import sync_playwright
 
 # ================== AYARLAR ==================
-BOT_TOKEN = "BURAYA_BOT_TOKEN"
-CHAT_ID = "BURAYA_CHAT_ID"
+BOT_TOKEN = "9138692047:AAHuhzYT_zgEz8LuE0OWvraljn9DMxtLMLQ"
+CHAT_ID = "7958696125"
 DELIVERY_TEXT = "Robux'lar grup üzerinden manuel olarak gönderilir. Tahmini süre: 1-3 gün."
 REF_BONUS = 500
 SITE_TITLE = "Free Robux Sandık Etkinliği"
